@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: muebleria-santa-cecilia
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SEED_DEMO
+        value: "true"
+      - key: WHATSAPP_MODE
+        value: link
+      # Con plan Starter y disco persistente montado en /var/data:
+      # - key: DB_FILE
+      #   value: /var/data/app.db
+      # - key: UPLOADS_DIR
+      #   value: /var/data/uploads

@@ -1,0 +1,27 @@
+{
+  "name": "muebleria-santa-cecilia",
+  "version": "1.0.0",
+  "description": "Catálogo digital, cotizador personalizado y panel interno para Mueblería Santa Cecilia",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "db:reset": "node scripts/reset-db.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "keywords": [
+    "catalogo",
+    "cotizaciones",
+    "muebles",
+    "sqlite"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.22.3",
+    "multer": "^2.5.0"
+  }
+}
