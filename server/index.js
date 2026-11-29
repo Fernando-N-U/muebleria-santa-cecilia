@@ -2,9 +2,10 @@ const path = require('node:path');
 const express = require('express');
 const config = require('./config');
 const { initDatabase } = require('./db');
-const { authenticate } = require('./middleware/auth');
+const { authenticate, authenticateClient } = require('./middleware/auth');
 const publicRoutes = require('./routes/public');
 const authRoutes = require('./routes/auth');
+const clientRoutes = require('./routes/client');
 const adminRoutes = require('./routes/admin');
 
 async function main() {
@@ -30,8 +31,10 @@ async function main() {
   );
 
   app.use(authenticate(repository));
+  app.use(authenticateClient(repository));
   app.use('/api', publicRoutes(repository));
   app.use('/api/auth', authRoutes(repository));
+  app.use('/api/client', clientRoutes(repository));
   app.use('/api/admin', adminRoutes(repository));
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada.' }));

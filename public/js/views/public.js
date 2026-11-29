@@ -272,28 +272,40 @@ function dataLists() {
     <datalist id="colors-list">${COLORS.map((value) => `<option value="${esc(value)}"></option>`).join('')}</datalist>`;
 }
 
-function quoteForm(product) {
+function quoteForm(product, account) {
   const initialTitle = product ? `${product.name} (personalizado)` : '';
+  const locked = account ? ' readonly' : '';
   return `<form class="form-card" id="quote-form" novalidate>
     <div class="form-section">
       <div class="form-section-head">
         <span class="num">1</span>
         <div><h2>Tus datos</h2><p>Así podremos enviarte la cotización.</p></div>
       </div>
+      ${
+        account
+          ? `<div class="account-banner">
+              ${icon('user')}
+              <div>
+                <strong>Solicitud con tu cuenta</strong>
+                <span>Quedará guardada en tu historial y contará para tus pedidos entregados. <a href="#/cuenta">Ver mi cuenta</a></span>
+              </div>
+            </div>`
+          : ''
+      }
       <div class="field-row">
         <div class="field">
           <label for="clientName">Nombre completo <span class="req">*</span></label>
-          <input class="input" id="clientName" name="clientName" maxlength="80" autocomplete="name" placeholder="Ej. María López" required>
+          <input class="input" id="clientName" name="clientName" maxlength="80" autocomplete="name" placeholder="Ej. María López" value="${esc(account?.name || '')}"${locked} required>
         </div>
         <div class="field">
           <label for="phone">WhatsApp <span class="req">*</span></label>
-          <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="987 654 321" required>
-          <span class="hint">9 dígitos, con o sin código de país.</span>
+          <input class="input" id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="987 654 321" value="${account ? esc(phoneDisplay(account.phone)) : ''}"${locked} required>
+          <span class="hint">${account ? 'Número registrado en tu cuenta.' : '9 dígitos, con o sin código de país.'}</span>
         </div>
       </div>
       <div class="field">
         <label for="email">Correo electrónico (opcional)</label>
-        <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="tucorreo@ejemplo.com">
+        <input class="input" id="email" name="email" type="email" autocomplete="email" placeholder="tucorreo@ejemplo.com" value="${esc(account?.email || '')}"${locked}>
       </div>
     </div>
 
@@ -429,7 +441,7 @@ function quoteSummary(product) {
   </aside>`;
 }
 
-function showSuccess(app, { code, clientName, phone, title, dimsText, material, color, quantity, hasReference }) {
+function showSuccess(app, { code, clientName, phone, title, dimsText, material, color, quantity, hasReference, hasAccount }) {
   document.title = 'Solicitud enviada · Muebles Santa Cecilia';
   app.innerHTML = `${publicHeader()}
     <main class="container quote-page">
@@ -451,9 +463,11 @@ function showSuccess(app, { code, clientName, phone, title, dimsText, material, 
           <li><span>Referencia</span><strong>${hasReference ? 'Imagen adjunta' : 'Sin imagen'}</strong></li>
         </ul>
         <p class="hint">Guarda tu código <strong>${esc(code)}</strong> para cualquier consulta sobre esta solicitud.</p>
+        ${hasAccount ? '<p class="hint">Sigue el estado de esta solicitud en <a href="#/cuenta">Mi cuenta</a>.</p>' : ''}
         <div class="success-actions">
           <a class="btn btn-primary" href="#/">Volver al catálogo</a>
           <a class="btn btn-outline" href="#/cotizar">Hacer otra solicitud</a>
+          ${hasAccount ? '<a class="btn btn-outline" href="#/cuenta">Ver mi cuenta</a>' : ''}
         </div>
       </div>
     </main>
@@ -474,6 +488,13 @@ export async function renderQuote(app, productId) {
     }
   }
 
+  let account = null;
+  try {
+    account = (await api.get('/api/client/me')).account;
+  } catch {
+    account = null;
+  }
+
   app.innerHTML = `${publicHeader()}
     <main class="container quote-page">
       <div class="quote-head">
@@ -486,7 +507,7 @@ export async function renderQuote(app, productId) {
         }</p>
       </div>
       <div class="quote-layout">
-        ${quoteForm(product)}
+        ${quoteForm(product, account)}
         ${quoteSummary(product)}
       </div>
     </main>
@@ -601,7 +622,8 @@ export async function renderQuote(app, productId) {
         material: form.material.value.trim(),
         color: form.color.value.trim(),
         quantity: Number(form.quantity.value) || 1,
-        hasReference: Boolean(file)
+        hasReference: Boolean(file),
+        hasAccount: Boolean(account)
       });
     } catch (error) {
       showError(error.message);

@@ -1,4 +1,5 @@
 import { renderCatalog, renderProduct, renderQuote } from './views/public.js';
+import { renderAccount } from './views/account.js';
 import {
   getSession,
   renderLogin,
@@ -7,9 +8,11 @@ import {
   renderProducts,
   renderOrders,
   renderOrderDetail,
+  renderClients,
+  renderClientDetail,
   renderUsers
 } from './views/admin.js';
-import { publicHeader, publicFooter, icon } from './components.js';
+import { publicHeader, publicFooter, icon, hydrateAccountNav, resetAccountNav } from './components.js';
 import { esc } from './utils.js';
 
 const app = document.getElementById('app');
@@ -19,6 +22,7 @@ const routes = [
   { pattern: /^\/producto\/(\d+)$/, run: (match) => renderProduct(app, match[1]) },
   { pattern: /^\/cotizar\/?$/, run: () => renderQuote(app) },
   { pattern: /^\/cotizar\/(\d+)$/, run: (match) => renderQuote(app, match[1]) },
+  { pattern: /^\/cuenta$/, run: () => renderAccount(app) },
   { pattern: /^\/empleado\/login$/, run: () => renderLogin(app) },
   { pattern: /^\/empleado\/?$/, admin: true, redirect: '#/empleado/cotizaciones' },
   { pattern: /^\/empleado\/cotizaciones$/, admin: true, run: () => renderQuotes(app) },
@@ -26,6 +30,8 @@ const routes = [
   { pattern: /^\/empleado\/productos$/, admin: true, run: () => renderProducts(app) },
   { pattern: /^\/empleado\/pedidos$/, admin: true, run: () => renderOrders(app) },
   { pattern: /^\/empleado\/pedidos\/(\d+)$/, admin: true, run: (match) => renderOrderDetail(app, match[1]) },
+  { pattern: /^\/empleado\/clientes$/, admin: true, run: () => renderClients(app) },
+  { pattern: /^\/empleado\/clientes\/(\d+)$/, admin: true, run: (match) => renderClientDetail(app, match[1]) },
   { pattern: /^\/empleado\/usuarios$/, admin: true, role: 'admin', run: () => renderUsers(app) }
 ];
 
@@ -101,12 +107,19 @@ async function router() {
 
   try {
     await route.run(match);
+    if (token !== navigationToken) return;
+    hydrateAccountNav();
   } catch (error) {
     if (token !== navigationToken) return;
     console.error(error);
     fatalError(error);
   }
 }
+
+window.addEventListener('msc:account-changed', () => {
+  resetAccountNav();
+  router();
+});
 
 document.addEventListener('click', (event) => {
   const trigger = event.target.closest('[data-scroll]');

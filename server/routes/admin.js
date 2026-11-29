@@ -7,6 +7,7 @@ const adminProductsRoutes = require('./adminProducts');
 const adminQuotesRoutes = require('./adminQuotes');
 const adminOrdersRoutes = require('./adminOrders');
 const adminUsersRoutes = require('./adminUsers');
+const adminClientsRoutes = require('./adminClients');
 
 module.exports = function adminRoutes(repository) {
   const router = express.Router();
@@ -16,6 +17,7 @@ module.exports = function adminRoutes(repository) {
   router.use('/products', requireRole('admin', 'vendedor'), adminProductsRoutes(repository));
   router.use('/quotes', requireRole('admin', 'vendedor'), adminQuotesRoutes(repository));
   router.use('/orders', requireRole('admin', 'vendedor', 'logistica'), adminOrdersRoutes(repository));
+  router.use('/clients', requireRole('admin', 'vendedor', 'logistica'), adminClientsRoutes(repository));
   router.use('/users', requireRole('admin'), adminUsersRoutes(repository));
 
   router.get(

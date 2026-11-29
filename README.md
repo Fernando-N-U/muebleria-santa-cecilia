@@ -11,6 +11,7 @@ Cliente (tienda):
 - Catálogo completo con búsqueda y filtros por categoría.
 - Ficha de producto con medidas, material y precio referencial.
 - Cotizador personalizado: parte de un producto del catálogo (o de un mueble desde cero), permite cambiar medidas en centímetros, material, acabado y cantidad, y adjuntar una foto o boceto de referencia (JPG, PNG o WEBP, hasta 6 MB).
+- Cuenta de cliente con historial de cotizaciones, seguimiento de pedidos, datos y dirección de entrega editables, y progreso a cliente recurrente. La cabecera muestra la sesión activa con un menú de cuenta.
 - Confirmación con código de solicitud (por ejemplo `COT-0001`).
 
 Personal (panel interno):
@@ -18,7 +19,8 @@ Personal (panel interno):
 - Inicio de sesión por roles: administración, ventas y logística.
 - Cotizaciones: listado con estados, detalle de la solicitud, imagen de referencia, precio propuesto y mensaje adicional.
 - Envío del precio al WhatsApp del cliente y registro del aviso enviado.
-- Pedidos: creación a partir de una cotización aceptada, dirección de entrega y fecha estimada.
+- Pedidos: creación a partir de una cotización aceptada, dirección de entrega (precargada desde la cuenta del cliente) y fecha estimada.
+- Clientes: directorio de clientes con y sin cuenta, búsqueda, filtros, insignias de recurrente y ficha con historial de cotizaciones y pedidos.
 - Cambio de estado del pedido (confirmado, en preparación, despachado, en ruta, entregado) con generación automática del mensaje de WhatsApp correspondiente.
 - Catálogo interno: alta, edición, desactivación y reactivación de productos, con imagen y stock.
 
@@ -54,13 +56,15 @@ El acceso al panel está en la ruta `#/empleado/login`.
 
 ## Roles y permisos
 
-| Rol            | Cotizaciones | Catálogo | Pedidos | Usuarios |
-| -------------- | :----------: | :------: | :-----: | :------: |
-| Administración | Sí           | Sí       | Sí      | Sí       |
-| Ventas         | Sí           | Sí       | Sí      | No       |
-| Logística      | No           | No       | Sí      | No       |
+| Rol            | Cotizaciones | Catálogo | Pedidos | Clientes | Usuarios |
+| -------------- | :----------: | :------: | :-----: | :------: | :------: |
+| Administración | Sí           | Sí       | Sí      | Sí       | Sí       |
+| Ventas         | Sí           | Sí       | Sí      | Sí       | No       |
+| Logística      | No           | No       | Sí      | Sí       | No       |
 
 Solo administración ve el módulo **Usuarios**, desde donde crea cuentas de Ventas y Logística, cambia el rol de una cuenta existente, restablece su contraseña o la desactiva. Las cuentas de administración no se editan desde ese panel. Al desactivar un usuario, su sesión deja de funcionar en la siguiente petición.
+
+El módulo **Clientes** está disponible para los tres roles internos y es de solo lectura: lista a todos los clientes (con o sin cuenta), permite buscar por nombre, WhatsApp o correo y filtrar por con cuenta, recurrentes o sin cuenta. Cada fila abre una ficha con los datos de contacto, la dirección registrada y el historial de cotizaciones y pedidos.
 
 > Cambia estas claves antes de usar la aplicación fuera de la demostración.
 
@@ -72,6 +76,26 @@ Solo administración ve el módulo **Usuarios**, desde donde crea cuentas de Ven
 4. Con la cotización aceptada, el personal crea el pedido indicando dirección y fecha estimada; se genera el aviso de confirmación.
 5. Cada cambio de estado del pedido genera un mensaje automático para el cliente.
 6. Logística actualiza los estados durante la preparación, el despacho, el traslado y la entrega.
+
+## Cuenta de cliente
+
+El cliente puede crear una cuenta en `#/cuenta` con su nombre, WhatsApp, correo y una contraseña de al menos 8 caracteres. Con la sesión iniciada:
+
+- La cabecera de la tienda muestra su avatar y nombre en una píldora de cuenta, con un menú para ver "Mi cuenta", "Mis datos y dirección" o cerrar sesión. Sin sesión, la cabecera muestra "Ingresar a mi cuenta".
+- En **Mis datos** puede actualizar su nombre y su dirección de entrega; el correo y el WhatsApp quedan de solo lectura.
+- Sus cotizaciones quedan asociadas a la cuenta y ve el estado y el precio de cada una.
+- Ve sus pedidos y el avance hasta la entrega.
+- El cotizador aparece con sus datos ya cargados.
+
+La dirección guardada se usa como dirección por defecto al crear un pedido desde una cotización: el panel la precarga y el servidor la aplica si el empleado no escribe otra. Todavía puede ajustarse antes de generar el pedido.
+
+Las solicitudes enviadas sin sesión también quedan asociadas a la cuenta si usan el mismo WhatsApp registrado, porque el número es la identidad del cliente. En el panel, la insignia "Con cuenta" distingue a los clientes registrados en cotizaciones y pedidos; los invitados siguen cotizando sin registrarse y aparecen en el módulo Clientes con la insignia "Sin cuenta".
+
+### Cliente recurrente (VIP)
+
+Cuando la cuenta acumula **tres pedidos entregados**, pasa a mostrarse como cliente recurrente. El estado no se guarda como una bandera: se calcula con los pedidos entregados de la cuenta, así que se actualiza solo al cambiar el estado del pedido. El panel interno muestra la insignia "Recurrente" en las listas, en las fichas de cotización y pedido y en el módulo Clientes.
+
+El umbral se cambia con `VIP_MIN_DELIVERED_ORDERS`. Por ahora la etiqueta es informativa: no aplica descuentos ni cambia precios.
 
 ## Estados del pedido
 
@@ -106,6 +130,7 @@ Copia `.env.example` a `.env` y ajusta los valores:
 | `WHATSAPP_PHONE_NUMBER_ID`   | Identificador del número de WhatsApp Business (modo `cloud`). |
 | `WHATSAPP_API_VERSION`       | Versión de la Graph API (`v21.0`).                          |
 | `QUOTE_VALIDITY_DAYS`        | Días de validez indicados en la cotización (15).            |
+| `VIP_MIN_DELIVERED_ORDERS`   | Pedidos entregados para que una cuenta sea cliente recurrente (3). |
 
 ## Base de datos y reemplazo del motor
 

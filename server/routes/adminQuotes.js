@@ -144,7 +144,8 @@ module.exports = function adminQuotesRoutes(repository) {
         title: quote.title,
         totalCents: quote.quotedPriceCents,
         status: 'confirmado',
-        deliveryAddress: String(body.deliveryAddress || '').trim().slice(0, 250) || null,
+        deliveryAddress:
+          String(body.deliveryAddress || '').trim().slice(0, 250) || quote.client.address || null,
         promisedDate,
         notes: String(body.notes || '').trim().slice(0, 1000) || null
       });

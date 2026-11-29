@@ -56,9 +56,10 @@ module.exports = function publicRoutes(repository) {
         return badRequest(res, message);
       };
 
-      const clientName = String(body.clientName || '').trim();
-      const phone = normalizePhone(body.phone);
-      const email = String(body.email || '').trim();
+      const account = req.clientAccount;
+      const clientName = account ? account.name : String(body.clientName || '').trim();
+      const phone = account ? account.phone : normalizePhone(body.phone);
+      const email = account ? account.email : String(body.email || '').trim();
       const description = String(body.description || '').trim();
       const quantity = toInt(body.quantity, 1);
 
@@ -104,7 +105,9 @@ module.exports = function publicRoutes(repository) {
         String(body.title || '').trim().slice(0, 120) ||
         (product ? `${product.name} (personalizado)` : 'Mueble a medida');
 
-      const client = await repository.upsertClient({ name: clientName, phone, email });
+      const client = account
+        ? { id: account.clientId }
+        : await repository.upsertClient({ name: clientName, phone, email });
       const quote = await repository.createQuote({
         clientId: client.id,
         sourceProductId: product?.id || null,

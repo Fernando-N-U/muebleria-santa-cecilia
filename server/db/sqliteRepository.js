@@ -1,5 +1,6 @@
 const { DatabaseSync } = require('node:sqlite');
 const { nowIso, padCode } = require('../lib/utils');
+const { isVipClient } = require('../lib/loyalty');
 
 function mapProduct(row) {
   if (!row) return null;
@@ -25,6 +26,11 @@ function mapProduct(row) {
 
 const QUOTE_JOIN = `
   SELECT q.*, c.name AS client_name, c.phone AS client_phone, c.email AS client_email,
+         c.address AS client_address,
+         (SELECT COUNT(*) FROM orders o2
+           WHERE o2.client_id = q.client_id AND o2.status = 'entregado') AS client_delivered_orders,
+         (SELECT COUNT(*) FROM client_accounts ca
+           WHERE ca.client_id = q.client_id) AS client_has_account,
          p.name AS source_product_name, p.image_path AS source_product_image,
          e.name AS employee_name, o.code AS order_code, o.status AS order_status
   FROM quotes q
@@ -44,7 +50,14 @@ function mapQuote(row) {
       id: row.client_id,
       name: row.client_name,
       phone: row.client_phone,
-      email: row.client_email
+      email: row.client_email,
+      address: row.client_address || null,
+      hasAccount: Boolean(row.client_has_account),
+      deliveredOrders: row.client_delivered_orders || 0,
+      isVip: isVipClient({
+        hasAccount: Boolean(row.client_has_account),
+        deliveredOrders: row.client_delivered_orders || 0
+      })
     },
     sourceProductId: row.source_product_id,
     sourceProduct: row.source_product_id
@@ -79,7 +92,19 @@ function mapOrder(row) {
     id: row.id,
     code: row.code,
     quoteId: row.quote_id,
-    client: { id: row.client_id, name: row.client_name, phone: row.client_phone, email: row.client_email },
+    client: {
+      id: row.client_id,
+      name: row.client_name,
+      phone: row.client_phone,
+      email: row.client_email,
+      address: row.client_address || null,
+      hasAccount: Boolean(row.client_has_account),
+      deliveredOrders: row.client_delivered_orders || 0,
+      isVip: isVipClient({
+        hasAccount: Boolean(row.client_has_account),
+        deliveredOrders: row.client_delivered_orders || 0
+      })
+    },
     title: row.title,
     totalCents: row.total_cents,
     status: row.status,
@@ -92,10 +117,35 @@ function mapOrder(row) {
 }
 
 const ORDER_JOIN = `
-  SELECT o.*, c.name AS client_name, c.phone AS client_phone, c.email AS client_email
+  SELECT o.*, c.name AS client_name, c.phone AS client_phone, c.email AS client_email,
+         c.address AS client_address,
+         (SELECT COUNT(*) FROM orders o2
+           WHERE o2.client_id = o.client_id AND o2.status = 'entregado') AS client_delivered_orders,
+         (SELECT COUNT(*) FROM client_accounts ca
+           WHERE ca.client_id = o.client_id) AS client_has_account
   FROM orders o
   JOIN clients c ON c.id = o.client_id
 `;
+
+function mapClientRow(row) {
+  if (!row) return null;
+  const deliveredOrders = row.delivered_orders || 0;
+  const hasAccount = Boolean(row.has_account);
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    email: row.email,
+    address: row.address || null,
+    hasAccount,
+    deliveredOrders,
+    orderCount: row.order_count || 0,
+    quoteCount: row.quote_count || 0,
+    lastActivityAt: row.last_activity || row.created_at,
+    createdAt: row.created_at,
+    isVip: isVipClient({ hasAccount, deliveredOrders })
+  };
+}
 
 function mapEmployee(row) {
   if (!row) return null;
@@ -137,6 +187,15 @@ class SqliteRepository {
 
   exec(sql) {
     this.db.exec(sql);
+  }
+
+  hasColumn(table, column) {
+    const allowed = ['clients', 'client_accounts', 'quotes', 'orders', 'products', 'employees'];
+    if (!allowed.includes(table)) throw new Error('Tabla no permitida.');
+    return this.db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .some((row) => row.name === column);
   }
 
   close() {
@@ -305,18 +364,164 @@ class SqliteRepository {
   }
 
   /* ---------- Clientes ---------- */
-  async upsertClient({ name, phone, email }) {
+  async upsertClient({ name, phone, email, address }) {
     const existing = this.db.prepare('SELECT * FROM clients WHERE phone = ?').get(phone);
     if (existing) {
       this.db
-        .prepare('UPDATE clients SET name = ?, email = COALESCE(?, email) WHERE id = ?')
-        .run(name, email || null, existing.id);
-      return { id: existing.id, name, phone, email: email || existing.email };
+        .prepare('UPDATE clients SET name = ?, email = COALESCE(?, email), address = COALESCE(?, address) WHERE id = ?')
+        .run(name, email || null, address || null, existing.id);
+      return {
+        id: existing.id,
+        name,
+        phone,
+        email: email || existing.email,
+        address: address || existing.address || null
+      };
     }
     const result = this.db
-      .prepare('INSERT INTO clients (name, phone, email, created_at) VALUES (?, ?, ?, ?)')
-      .run(name, phone, email || null, nowIso());
-    return { id: Number(result.lastInsertRowid), name, phone, email: email || null };
+      .prepare('INSERT INTO clients (name, phone, email, address, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(name, phone, email || null, address || null, nowIso());
+    return { id: Number(result.lastInsertRowid), name, phone, email: email || null, address: address || null };
+  }
+
+  async updateClientProfile(clientId, { name, address } = {}) {
+    const current = this.db.prepare('SELECT id, name, address FROM clients WHERE id = ?').get(Number(clientId));
+    if (!current) return null;
+    const nextName = name !== undefined ? name : current.name;
+    const nextAddress = address !== undefined ? address : current.address;
+    this.db.prepare('UPDATE clients SET name = ?, address = ? WHERE id = ?').run(nextName, nextAddress, current.id);
+    return { id: current.id, name: nextName, address: nextAddress };
+  }
+
+  async listClients({ search = '' } = {}) {
+    const term = `%${String(search || '').trim()}%`;
+    const rows = this.db
+      .prepare(
+        `SELECT c.id, c.name, c.phone, c.email, c.address, c.created_at,
+                (SELECT COUNT(*) FROM client_accounts ca WHERE ca.client_id = c.id) AS has_account,
+                (SELECT COUNT(*) FROM orders o WHERE o.client_id = c.id AND o.status = 'entregado') AS delivered_orders,
+                (SELECT COUNT(*) FROM orders o WHERE o.client_id = c.id) AS order_count,
+                (SELECT COUNT(*) FROM quotes q WHERE q.client_id = c.id) AS quote_count,
+                (SELECT MAX(ts) FROM (
+                   SELECT created_at AS ts FROM quotes WHERE client_id = c.id
+                   UNION ALL
+                   SELECT created_at AS ts FROM orders WHERE client_id = c.id
+                 )) AS last_activity
+         FROM clients c
+         WHERE c.name LIKE ? OR c.phone LIKE ? OR COALESCE(c.email, '') LIKE ?
+         ORDER BY COALESCE(last_activity, c.created_at) DESC, c.id DESC`
+      )
+      .all(term, term, term);
+    return rows.map(mapClientRow);
+  }
+
+  async getClientDetail(clientId) {
+    const row = this.db
+      .prepare(
+        `SELECT c.id, c.name, c.phone, c.email, c.address, c.created_at,
+                (SELECT COUNT(*) FROM client_accounts ca WHERE ca.client_id = c.id) AS has_account,
+                (SELECT COUNT(*) FROM orders o WHERE o.client_id = c.id AND o.status = 'entregado') AS delivered_orders,
+                (SELECT COUNT(*) FROM orders o WHERE o.client_id = c.id) AS order_count,
+                (SELECT COUNT(*) FROM quotes q WHERE q.client_id = c.id) AS quote_count,
+                (SELECT MAX(ts) FROM (
+                   SELECT created_at AS ts FROM quotes WHERE client_id = c.id
+                   UNION ALL
+                   SELECT created_at AS ts FROM orders WHERE client_id = c.id
+                 )) AS last_activity
+         FROM clients c WHERE c.id = ?`
+      )
+      .get(Number(clientId));
+    if (!row) return null;
+    const [quotes, orders] = await Promise.all([
+      this.listQuotesByClient(row.id),
+      this.listOrdersByClient(row.id)
+    ]);
+    return { client: mapClientRow(row), quotes, orders };
+  }
+
+  /* ---------- Cuentas de cliente ---------- */
+  async findClientAccountByEmail(email) {
+    const row = this.db
+      .prepare(
+        `SELECT ca.id, ca.client_id, ca.email, ca.password_hash, c.name, c.phone
+         FROM client_accounts ca
+         JOIN clients c ON c.id = ca.client_id
+         WHERE ca.email = ?`
+      )
+      .get(String(email || '').trim().toLowerCase());
+    if (!row) return null;
+    return {
+      id: row.id,
+      clientId: row.client_id,
+      email: row.email,
+      passwordHash: row.password_hash,
+      name: row.name,
+      phone: row.phone
+    };
+  }
+
+  async findClientAccountByPhone(phone) {
+    const row = this.db
+      .prepare(
+        `SELECT ca.id FROM client_accounts ca
+         JOIN clients c ON c.id = ca.client_id
+         WHERE c.phone = ?`
+      )
+      .get(phone);
+    return row ? Number(row.id) : null;
+  }
+
+  async getClientAccount(id) {
+    const row = this.db
+      .prepare(
+        `SELECT ca.id, ca.client_id, ca.email, c.name, c.phone, c.address
+         FROM client_accounts ca
+         JOIN clients c ON c.id = ca.client_id
+         WHERE ca.id = ?`
+      )
+      .get(Number(id));
+    if (!row) return null;
+    const deliveredOrders = this.db
+      .prepare("SELECT COUNT(*) AS total FROM orders WHERE client_id = ? AND status = 'entregado'")
+      .get(row.client_id).total;
+    return {
+      id: row.id,
+      clientId: row.client_id,
+      name: row.name,
+      email: row.email,
+      phone: row.phone,
+      address: row.address || null,
+      deliveredOrders,
+      isVip: isVipClient({ hasAccount: true, deliveredOrders })
+    };
+  }
+
+  async createClientAccount({ name, email, phone, passwordHash, address }) {
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const client = await this.upsertClient({ name, phone, email: normalizedEmail, address });
+    const result = this.db
+      .prepare(
+        'INSERT INTO client_accounts (client_id, email, password_hash, created_at) VALUES (?, ?, ?, ?)'
+      )
+      .run(client.id, normalizedEmail, passwordHash, nowIso());
+    this.db
+      .prepare('UPDATE clients SET name = ?, email = ?, address = COALESCE(?, address) WHERE id = ?')
+      .run(name, normalizedEmail, address || null, client.id);
+    return this.getClientAccount(Number(result.lastInsertRowid));
+  }
+
+  async listQuotesByClient(clientId) {
+    const rows = this.db
+      .prepare(`${QUOTE_JOIN} WHERE q.client_id = ? ORDER BY q.created_at DESC`)
+      .all(Number(clientId));
+    return rows.map(mapQuote);
+  }
+
+  async listOrdersByClient(clientId) {
+    const rows = this.db
+      .prepare(`${ORDER_JOIN} WHERE o.client_id = ? ORDER BY o.created_at DESC`)
+      .all(Number(clientId));
+    return rows.map(mapOrder);
   }
 
   /* ---------- Cotizaciones ---------- */

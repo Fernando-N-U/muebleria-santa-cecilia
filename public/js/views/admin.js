@@ -66,9 +66,17 @@ function navItems(role) {
     { key: 'quotes', label: 'Cotizaciones', href: '#/empleado/cotizaciones', icon: 'inbox', roles: ['admin', 'vendedor'] },
     { key: 'products', label: 'Productos', href: '#/empleado/productos', icon: 'package', roles: ['admin', 'vendedor'] },
     { key: 'orders', label: 'Pedidos', href: '#/empleado/pedidos', icon: 'truck', roles: ['admin', 'vendedor', 'logistica'] },
+    { key: 'clients', label: 'Clientes', href: '#/empleado/clientes', icon: 'user', roles: ['admin', 'vendedor', 'logistica'] },
     { key: 'users', label: 'Usuarios', href: '#/empleado/usuarios', icon: 'users', roles: ['admin'] }
   ];
   return items.filter((item) => item.roles.includes(role));
+}
+
+function clientBadges(client) {
+  if (!client) return '';
+  if (client.isVip) return '<span class="badge badge-vip">Recurrente</span>';
+  if (client.hasAccount) return '<span class="badge badge-account">Con cuenta</span>';
+  return '<span class="badge badge-sin-cuenta">Sin cuenta</span>';
 }
 
 function shellHtml(employee, stats, { active, title, subtitle, actions = '', content }) {
@@ -326,7 +334,13 @@ export async function renderQuotes(app) {
           <td><span class="code">${esc(quote.code)}</span></td>
           <td>
             <div class="cell-stack">
-              <span class="cell-strong">${esc(quote.client.name)}</span>
+              <span class="cell-strong">${esc(quote.client.name)}${
+                quote.client.isVip
+                  ? '<span class="badge badge-vip" style="margin-left: 8px">Recurrente</span>'
+                  : quote.client.hasAccount
+                    ? '<span class="badge badge-account" style="margin-left: 8px">Con cuenta</span>'
+                    : ''
+              }</span>
               <span>${esc(phoneDisplay(quote.client.phone))}</span>
             </div>
           </td>
@@ -497,7 +511,13 @@ export async function renderQuoteDetail(app, quoteId) {
       <form id="order-create-form" class="form-grid">
         <div class="field">
           <label for="order-address">Dirección de entrega</label>
-          <input class="input" id="order-address" name="deliveryAddress" maxlength="250" placeholder="Calle, número, distrito">
+          <input class="input" id="order-address" name="deliveryAddress" maxlength="250"
+            value="${esc(quote.client.address || '')}"
+            placeholder="Calle, número, distrito">${
+              quote.client.address
+                ? '<span class="hint">Tomada de la cuenta del cliente; puedes ajustarla antes de crear el pedido.</span>'
+                : ''
+            }
         </div>
         <div class="field">
           <label for="order-date">Fecha estimada de entrega</label>
@@ -552,7 +572,7 @@ export async function renderQuoteDetail(app, quoteId) {
         </div>
 
         <div class="card">
-          <div class="card-head"><h3>Cliente</h3></div>
+          <div class="card-head"><h3>Cliente</h3>${clientBadges(quote.client)}</div>
           <div class="client-card">
             <span class="avatar">${esc(initials(quote.client.name))}</span>
             <div>
@@ -560,9 +580,15 @@ export async function renderQuoteDetail(app, quoteId) {
               <span>${esc(phoneDisplay(quote.client.phone))}${quote.client.email ? ` · ${esc(quote.client.email)}` : ''}</span>
             </div>
           </div>
+          ${
+            quote.client.address
+              ? `<div class="client-address">${icon('mapPin')}<span>${esc(quote.client.address)}</span></div>`
+              : ''
+          }
           <div class="client-actions">
             <a class="btn btn-success btn-sm" href="${waChatLink(quote.client.phone)}" target="_blank" rel="noopener">${icon('message')} Escribir por WhatsApp</a>
             <a class="btn btn-outline btn-sm" href="tel:+${esc(quote.client.phone)}">${icon('phone')} Llamar</a>
+            <a class="btn btn-outline btn-sm" href="#/empleado/clientes/${quote.client.id}">${icon('user')} Ver ficha</a>
           </div>
         </div>
 
@@ -1017,6 +1043,300 @@ export async function renderProducts(app) {
 }
 
 /* ==========================================================================
+   Clientes
+   ========================================================================== */
+
+const CLIENT_TABS = [
+  { key: 'todos', label: 'Todos' },
+  { key: 'con_cuenta', label: 'Con cuenta' },
+  { key: 'recurrentes', label: 'Recurrentes' },
+  { key: 'sin_cuenta', label: 'Sin cuenta' }
+];
+
+export async function renderClients(app) {
+  const employee = await getSession();
+  if (!employee) return;
+  document.title = 'Clientes · Panel interno';
+
+  const meta = {
+    active: 'clients',
+    title: 'Clientes',
+    subtitle: 'Agenda de clientes con o sin cuenta y detección de recurrentes'
+  };
+
+  app.innerHTML = loadingShell(employee, defaultStats(), meta);
+
+  let clients;
+  let stats;
+  try {
+    const [data, statsResult] = await Promise.all([api.get('/api/admin/clients'), api.get('/api/admin/stats')]);
+    clients = data.clients;
+    stats = statsResult;
+  } catch (error) {
+    showViewError(app, employee, defaultStats(), meta, error);
+    return;
+  }
+
+  let filter = 'todos';
+  let search = '';
+
+  const withAccount = clients.filter((client) => client.hasAccount).length;
+  const recurrents = clients.filter((client) => client.isVip).length;
+  const counts = {
+    todos: clients.length,
+    con_cuenta: withAccount,
+    recurrentes: recurrents,
+    sin_cuenta: clients.length - withAccount
+  };
+
+  const content = `<div class="stat-grid">
+      ${statCard('Clientes', clients.length, 'Registrados en la tienda')}
+      ${statCard('Con cuenta', withAccount, 'Pueden seguir su historial')}
+      ${statCard('Recurrentes', recurrents, 'Tres o más pedidos entregados')}
+      ${statCard('Sin cuenta', counts.sin_cuenta, 'Cotizan como invitados')}
+    </div>
+    <div class="toolbar">
+      <div class="tabs">
+        ${CLIENT_TABS.map(
+          (tab) =>
+            `<button type="button" class="tab${tab.key === filter ? ' is-active' : ''}" data-client-filter="${tab.key}">${tab.label}<span class="count">${counts[tab.key]}</span></button>`
+        ).join('')}
+      </div>
+      <div class="search-box" style="max-width: 330px">
+        ${icon('search')}
+        <input type="search" id="client-search" placeholder="Buscar por nombre, WhatsApp o correo" autocomplete="off" aria-label="Buscar clientes">
+      </div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Cliente</th>
+              <th>WhatsApp</th>
+              <th>Dirección</th>
+              <th>Cuenta</th>
+              <th class="num">Cotizaciones</th>
+              <th class="num">Pedidos</th>
+              <th>Última actividad</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="clients-body"></tbody>
+        </table>
+      </div>
+    </div>`;
+
+  app.innerHTML = shellHtml(employee, stats, { ...meta, content });
+
+  const tbody = document.getElementById('clients-body');
+  const searchInput = document.getElementById('client-search');
+
+  function renderRows() {
+    const term = search.trim().toLowerCase();
+    const visible = clients.filter((client) => {
+      if (filter === 'con_cuenta' && !client.hasAccount) return false;
+      if (filter === 'sin_cuenta' && client.hasAccount) return false;
+      if (filter === 'recurrentes' && !client.isVip) return false;
+      if (!term) return true;
+      return `${client.name} ${client.phone} ${client.email || ''}`.toLowerCase().includes(term);
+    });
+
+    if (!visible.length) {
+      tbody.innerHTML = `<tr><td colspan="8">${emptyState(
+        'Sin clientes en esta vista',
+        'Los clientes aparecen aquí cuando envían su primera cotización, con o sin cuenta.'
+      )}</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = visible
+      .map(
+        (client) => `<tr class="row-link" data-id="${client.id}">
+          <td>
+            <div class="cell-stack">
+              <span class="cell-strong">${esc(client.name)}</span>
+              <span>${esc(client.email || 'Sin correo')}</span>
+            </div>
+          </td>
+          <td>${esc(phoneDisplay(client.phone))}</td>
+          <td>${client.address ? esc(client.address) : '<span class="hint">Sin dirección</span>'}</td>
+          <td>${clientBadges(client)}</td>
+          <td class="num">${client.quoteCount}</td>
+          <td class="num">${client.orderCount}${
+            client.deliveredOrders
+              ? `<span class="hint" style="display: block">${client.deliveredOrders} entregado(s)</span>`
+              : ''
+          }</td>
+          <td class="num">${client.lastActivityAt ? esc(dateTime(client.lastActivityAt)) : '—'}</td>
+          <td class="actions"><a class="btn btn-outline btn-sm" href="#/empleado/clientes/${client.id}">Ver ficha</a></td>
+        </tr>`
+      )
+      .join('');
+  }
+
+  document.querySelectorAll('[data-client-filter]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      filter = tab.dataset.clientFilter;
+      document.querySelectorAll('[data-client-filter]').forEach((other) => {
+        other.classList.toggle('is-active', other === tab);
+      });
+      renderRows();
+    });
+  });
+
+  searchInput.addEventListener(
+    'input',
+    debounce(() => {
+      search = searchInput.value;
+      renderRows();
+    }, 200)
+  );
+
+  tbody.addEventListener('click', (event) => {
+    if (event.target.closest('a')) return;
+    const row = event.target.closest('tr[data-id]');
+    if (row) location.hash = `#/empleado/clientes/${row.dataset.id}`;
+  });
+
+  renderRows();
+}
+
+export async function renderClientDetail(app, clientId) {
+  const employee = await getSession();
+  if (!employee) return;
+  document.title = 'Ficha de cliente · Panel interno';
+
+  const meta = {
+    active: 'clients',
+    title: 'Ficha de cliente',
+    subtitle: 'Datos de contacto, cotizaciones y pedidos',
+    actions: '<a class="btn btn-outline btn-sm" href="#/empleado/clientes">Volver a clientes</a>'
+  };
+
+  app.innerHTML = loadingShell(employee, defaultStats(), meta);
+
+  let data;
+  let stats;
+  try {
+    [data, stats] = await Promise.all([api.get(`/api/admin/clients/${clientId}`), api.get('/api/admin/stats')]);
+  } catch (error) {
+    showViewError(app, employee, defaultStats(), meta, error);
+    return;
+  }
+
+  const { client, quotes, orders, vipThreshold } = data;
+  const canOpenQuotes = employee.role !== 'logistica';
+
+  const quotesHtml = quotes.length
+    ? quotes
+        .map(
+          (quote) => `<tr class="row-link" data-quote="${quote.id}">
+            <td><span class="code">${esc(quote.code)}</span></td>
+            <td>${esc(quote.title)}</td>
+            <td>${statusBadge(quote.status)}</td>
+            <td class="num">${quote.quotedPriceCents ? money(quote.quotedPriceCents) : '—'}</td>
+          </tr>`
+        )
+        .join('')
+    : `<tr><td colspan="4">${emptyState('Sin cotizaciones', 'Este cliente todavía no envió solicitudes.')}</td></tr>`;
+
+  const ordersHtml = orders.length
+    ? orders
+        .map(
+          (order) => `<tr class="row-link" data-order="${order.id}">
+            <td><span class="code">${esc(order.code)}</span></td>
+            <td>${esc(order.title)}</td>
+            <td>${statusBadge(order.status, 'order')}</td>
+            <td class="num">${money(order.totalCents)}</td>
+          </tr>`
+        )
+        .join('')
+    : `<tr><td colspan="4">${emptyState('Sin pedidos', 'Cuando una cotización se convierta en pedido aparecerá aquí.')}</td></tr>`;
+
+  const progress = vipThreshold
+    ? `<div class="vip-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${vipThreshold}" aria-valuenow="${Math.min(client.deliveredOrders, vipThreshold)}">
+        <span style="width: ${Math.min(100, Math.round((client.deliveredOrders / vipThreshold) * 100))}%"></span>
+      </div>
+      <p class="hint">${client.deliveredOrders} de ${vipThreshold} pedidos entregados${
+        client.isVip ? ' · ya es cliente recurrente' : ''
+      }</p>`
+    : '';
+
+  const content = `<a class="back-link" href="#/empleado/clientes">${icon('arrowLeft')} Volver a clientes</a>
+    <div class="page-head">
+      <div>
+        <h2>${esc(client.name)}</h2>
+        <p class="sub">${esc(phoneDisplay(client.phone))}${client.email ? ` · ${esc(client.email)}` : ''}</p>
+      </div>
+      <div class="spacer"></div>
+      ${clientBadges(client)}
+    </div>
+    <div class="stat-grid">
+      ${statCard('Cotizaciones', client.quoteCount, 'Solicitudes recibidas')}
+      ${statCard('Pedidos', client.orderCount, 'Órdenes generadas')}
+      ${statCard('Entregados', client.deliveredOrders, 'Base para la etiqueta recurrente')}
+      ${statCard('Cuenta', client.hasAccount ? 'Activa' : 'Sin cuenta', client.hasAccount ? 'Sigue su historial en línea' : 'Cotiza como invitado')}
+    </div>
+    <div class="detail-grid">
+      <div>
+        <div class="card">
+          <div class="card-head"><h3>Datos del cliente</h3>${clientBadges(client)}</div>
+          <div class="info-list">
+            <div class="info-row"><span>WhatsApp</span><strong>${esc(phoneDisplay(client.phone))}</strong></div>
+            <div class="info-row"><span>Correo</span><strong>${esc(client.email || '—')}</strong></div>
+            <div class="info-row"><span>Dirección de entrega</span><strong>${esc(client.address || 'Sin dirección registrada')}</strong></div>
+            <div class="info-row"><span>Cliente desde</span><strong>${esc(dateTime(client.createdAt))}</strong></div>
+            <div class="info-row"><span>Última actividad</span><strong>${client.lastActivityAt ? esc(dateTime(client.lastActivityAt)) : '—'}</strong></div>
+          </div>
+          ${progress}
+          <div class="client-actions">
+            <a class="btn btn-success btn-sm" href="${waChatLink(client.phone)}" target="_blank" rel="noopener">${icon('message')} WhatsApp</a>
+            <a class="btn btn-outline btn-sm" href="tel:+${esc(client.phone)}">${icon('phone')} Llamar</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Cotizaciones</h3><span class="card-sub">${quotes.length} registro(s)</span></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Código</th><th>Mueble</th><th>Estado</th><th class="num">Precio</th></tr></thead>
+              <tbody>${quotesHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <div class="card-head"><h3>Pedidos</h3><span class="card-sub">${orders.length} registro(s)</span></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Código</th><th>Mueble</th><th>Estado</th><th class="num">Total</th></tr></thead>
+              <tbody>${ordersHtml}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  app.innerHTML = shellHtml(employee, stats, { ...meta, content });
+
+  if (canOpenQuotes) {
+    document.querySelectorAll('tr[data-quote]').forEach((row) => {
+      row.addEventListener('click', () => {
+        location.hash = `#/empleado/cotizaciones/${row.dataset.quote}`;
+      });
+    });
+  }
+  document.querySelectorAll('tr[data-order]').forEach((row) => {
+    row.addEventListener('click', () => {
+      location.hash = `#/empleado/pedidos/${row.dataset.order}`;
+    });
+  });
+}
+
+/* ==========================================================================
    Pedidos
    ========================================================================== */
 
@@ -1119,7 +1439,13 @@ export async function renderOrders(app) {
           <td><span class="code">${esc(order.code)}</span></td>
           <td>
             <div class="cell-stack">
-              <span class="cell-strong">${esc(order.client.name)}</span>
+              <span class="cell-strong">${esc(order.client.name)}${
+                order.client.isVip
+                  ? '<span class="badge badge-vip" style="margin-left: 8px">Recurrente</span>'
+                  : order.client.hasAccount
+                    ? '<span class="badge badge-account" style="margin-left: 8px">Con cuenta</span>'
+                    : ''
+              }</span>
               <span>${esc(phoneDisplay(order.client.phone))}</span>
             </div>
           </td>
@@ -1278,7 +1604,7 @@ export async function renderOrderDetail(app, orderId) {
 
       <div>
         <div class="card">
-          <div class="card-head"><h3>Cliente</h3></div>
+          <div class="card-head"><h3>Cliente</h3>${clientBadges(order.client)}</div>
           <div class="client-card">
             <span class="avatar">${esc(initials(order.client.name))}</span>
             <div>
@@ -1286,9 +1612,15 @@ export async function renderOrderDetail(app, orderId) {
               <span>${esc(phoneDisplay(order.client.phone))}${order.client.email ? ` · ${esc(order.client.email)}` : ''}</span>
             </div>
           </div>
+          ${
+            order.client.address
+              ? `<div class="client-address">${icon('mapPin')}<span>${esc(order.client.address)}</span></div>`
+              : ''
+          }
           <div class="client-actions">
             <a class="btn btn-success btn-sm" href="${waChatLink(order.client.phone)}" target="_blank" rel="noopener">${icon('message')} Escribir por WhatsApp</a>
             <a class="btn btn-outline btn-sm" href="tel:+${esc(order.client.phone)}">${icon('phone')} Llamar</a>
+            <a class="btn btn-outline btn-sm" href="#/empleado/clientes/${order.client.id}">${icon('user')} Ver ficha</a>
           </div>
         </div>
 

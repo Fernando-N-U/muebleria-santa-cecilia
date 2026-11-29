@@ -34,7 +34,16 @@ CREATE TABLE IF NOT EXISTS clients (
   name       TEXT NOT NULL,
   phone      TEXT NOT NULL UNIQUE,
   email      TEXT,
+  address    TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS client_accounts (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id     INTEGER NOT NULL UNIQUE REFERENCES clients(id),
+  email         TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at    TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS quotes (
@@ -92,6 +101,7 @@ CREATE TABLE IF NOT EXISTS notifications (
   sent_at    TEXT
 );
 
+CREATE INDEX IF NOT EXISTS idx_client_accounts_client ON client_accounts(client_id);
 CREATE INDEX IF NOT EXISTS idx_quotes_status ON quotes(status);
 CREATE INDEX IF NOT EXISTS idx_quotes_client ON quotes(client_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);

@@ -24,6 +24,9 @@ function createRepository() {
 function migrate(repository) {
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   repository.exec(schema);
+  if (!repository.hasColumn('clients', 'address')) {
+    repository.exec('ALTER TABLE clients ADD COLUMN address TEXT');
+  }
 }
 
 async function seed(repository) {

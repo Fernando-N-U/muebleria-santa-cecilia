@@ -43,6 +43,11 @@ const whatsappToken = process.env.WHATSAPP_TOKEN || '';
 const whatsappPhoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || '';
 const defaultWhatsappMode = whatsappToken && whatsappPhoneNumberId ? 'cloud' : 'link';
 
+const vipMinDeliveredOrders = (() => {
+  const value = Number.parseInt(process.env.VIP_MIN_DELIVERED_ORDERS || '3', 10);
+  return Number.isFinite(value) && value > 0 ? value : 3;
+})();
+
 module.exports = {
   root: ROOT,
   port: Number(process.env.PORT || 3000),
@@ -55,6 +60,9 @@ module.exports = {
   uploadsDir: resolveFromRoot(process.env.UPLOADS_DIR || 'uploads'),
   maxUploadBytes: 6 * 1024 * 1024,
   seedDemoData: process.env.SEED_DEMO !== 'false',
+  vip: {
+    minDeliveredOrders: vipMinDeliveredOrders
+  },
   whatsapp: {
     mode: (process.env.WHATSAPP_MODE || defaultWhatsappMode).toLowerCase(),
     token: whatsappToken,
