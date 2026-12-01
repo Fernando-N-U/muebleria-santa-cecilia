@@ -536,7 +536,7 @@ export async function renderQuote(app, productId) {
 
   function updateSummary() {
     summaryTitle.textContent =
-      form.title.value.trim() || (product ? product.name : 'Mueble a medida');
+      form.elements.title.value.trim() || (product ? product.name : 'Mueble a medida');
     const measures = [form.widthCm.value, form.heightCm.value, form.depthCm.value];
     summaryDims.textContent = measures.every((value) => value === '')
       ? 'A medida'

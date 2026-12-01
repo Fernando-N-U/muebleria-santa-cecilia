@@ -472,7 +472,9 @@ export async function renderQuoteDetail(app, quoteId) {
       ${
         quote.status === 'aceptada'
           ? '<p class="hint" style="margin-top: 12px">El cliente confirmó la compra. Genera el pedido para iniciar el seguimiento de entrega.</p>'
-          : '<p class="hint" style="margin-top: 12px">Esta cotización fue rechazada. Puedes reabrirla desde la gestión de estado.</p>'
+          : quote.status === 'rechazada'
+            ? '<p class="hint" style="margin-top: 12px">Esta cotización fue rechazada. Puedes reabrirla desde la gestión de estado.</p>'
+            : ''
       }
     </div>`;
   }
@@ -855,7 +857,7 @@ function openProductForm(product, categories, onSaved) {
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         errorBox.classList.remove('is-visible');
-        const name = form.name.value.trim();
+        const name = form.elements.name.value.trim();
         const category = form.category.value.trim();
         const price = Number(form.price.value);
         if (!name || !category) {
@@ -1770,7 +1772,7 @@ function openUserForm(user, onSaved) {
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         errorBox.classList.remove('is-visible');
-        const name = form.name.value.trim();
+        const name = form.elements.name.value.trim();
         const password = form.password.value;
         if (name.length < 3) {
           errorBox.textContent = 'Ingresa el nombre completo del usuario.';
